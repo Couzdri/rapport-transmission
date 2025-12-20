@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Calcul Rapport de Transmission</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #0f172a;
+      color: #e5e7eb;
+      padding: 20px;
+      max-width: 520px;
+      margin: auto;
+    }
+    h1 { text-align: center; margin-bottom: 20px; }
+    .bloc {
+      background: #111827;
+      padding: 15px;
+      border-radius: 10px;
+      margin-bottom: 15px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+    }
+    label { display: block; margin-top: 10px; font-size: 14px; }
+    select {
+      width: 100%;
+      padding: 8px;
+      margin-top: 4px;
+      border-radius: 8px;
+      border: none;
+      background: #0b1220;
+      color: #e5e7eb;
+      outline: 1px solid rgba(148,163,184,0.25);
+    }
+    .result {
+      background: #020617;
+      padding: 10px;
+      border-radius: 8px;
+      margin-top: 10px;
+      font-size: 15px;
+      line-height: 1.45;
+      outline: 1px solid rgba(148,163,184,0.15);
+    }
+    .shorter { color: #ef4444; font-weight: bold; }
+    .longer { color: #22c55e; font-weight: bold; }
+    .same { color: #eab308; font-weight: bold; }
+    .muted { color: #94a3b8; font-size: 12px; margin-top: 6px; }
+  </style>
+</head>
+<body>
+
+<h1>Rapport de transmission</h1>
+
+<div class="bloc">
+  <h3>Transmission d'origine</h3>
+  <label>Pignon origine
+    <select id="pignonOrigine"></select>
+  </label>
+  <label>Couronne origine
+    <select id="couronneOrigine"></select>
+  </label>
+  <div class="result">Rapport origine : <strong id="rapportOrigine">–</strong></div>
+</div>
+
+<div class="bloc">
+  <h3>Nouvelle transmission</h3>
+  <label>Pignon modifié
+    <select id="pignonNew"></select>
+  </label>
+  <label>Couronne modifiée
+    <select id="couronneNew"></select>
+  </label>
+  <div class="result">Nouveau rapport : <strong id="rapportNew">–</strong></div>
+</div>
+
+<div class="bloc">
+  <h3>Analyse</h3>
+  <div class="result">
+    Différence : <strong id="diffRapport">–</strong><br>
+    Variation : <strong id="diffPct">–</strong><br>
+    Effet : <strong id="effet">–</strong>
+    <div class="muted">Vitesse relative : comparaison basée uniquement sur la démultiplication (origine = 100%).</div>
+  </div>
+  <canvas id="speedChart" width="460" height="220" style="margin-top:12px;background:#020617;border-radius:8px;outline:1px solid rgba(148,163,184,0.15);"></canvas>
+</div>
+
+<script>
+  // Plages demandées
+  const pignons = Array.from({ length: 9 }, (_, i) => i + 10);      // 10 à 18
+  const couronnes = Array.from({ length: 17 }, (_, i) => i + 40);   // 40 à 56
+
+  function fillSelect(select, values) {
+    select.innerHTML = "";
+    values.forEach(v => {
+      const opt = document.createElement("option");
+      opt.value = String(v);
+      opt.textContent = String(v);
+      select.appendChild(opt);
+    });
+  }
+
+  function ratio(couronne, pignon) {
+    return couronne / pignon;
+  }
+
+  function speedRelativePct(rOrigine, rNew) {
+    // Origine = 100% ; à régime égal, la vitesse est inverse du rapport
+    return 100 * (rOrigine / rNew);
+  }
+
+  const els = {
+    pignonOrigine: document.getElementById("pignonOrigine"),
+    couronneOrigine: document.getElementById("couronneOrigine"),
+    pignonNew: document.getElementById("pignonNew"),
+    couronneNew: document.getElementById("couronneNew"),
+    rapportOrigine: document.getElementById("rapportOrigine"),
+    rapportNew: document.getElementById("rapportNew"),
+    diffRapport: document.getElementById("diffRapport"),
+    diffPct: document.getElementById("diffPct"),
+    effet: document.getElementById("effet"),
+    canvas: document.getElementById("speedChart"),
+  };
+
+  // Remplissage des listes
+  fillSelect(els.pignonOrigine, pignons);
+  fillSelect(els.pignonNew, pignons);
+  fillSelect(els.couronneOrigine, couronnes);
+  fillSelect(els.couronneNew, couronnes);
+
+  function drawChart(rOrigine, rNew) {
+    const canvas = els.canvas;
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Courbes de vitesse relative en fonction du régime (échelle abstraite)
+    const points = 50;
+    const xPadding = 40;
+    const yPadding = 30;
+    const w = canvas.width - xPadding * 2;
+    const h = canvas.height - yPadding * 2;
+
+    // Génération des données (régime normalisé 0 → 1)
+    const origine = [];
+    const modifiee = [];
+    for (let i = 0; i <= points; i++) {
+      const t = i / points; // 0..1
+      const rpmFactor = 0.3 + 0.7 * t; // évite 0
+      origine.push({ x: t, y: rpmFactor * (1 / rOrigine) });
+      modifiee.push({ x: t, y: rpmFactor * (1 / rNew) });
+    }
+
+    const maxY = Math.max(
+      ...origine.map(p => p.y),
+      ...modifiee.map(p => p.y)
+    ) * 1.1;
+
+    function toX(t) {
+      return xPadding + t * w;
+    }
+    function toY(v) {
+      return canvas.height - yPadding - (v / maxY) * h;
+    }
+
+    // Axes
+    ctx.strokeStyle = "#334155";
+    ctx.beginPath();
+    ctx.moveTo(xPadding, yPadding);
+    ctx.lineTo(xPadding, canvas.height - yPadding);
+    ctx.lineTo(canvas.width - xPadding, canvas.height - yPadding);
+    ctx.stroke();
+
+    // Courbe origine
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    origine.forEach((p, i) => {
+      const x = toX(p.x);
+      const y = toY(p.y);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // Courbe modifiée
+    ctx.strokeStyle = "#f87171";
+    ctx.beginPath();
+    modifiee.forEach((p, i) => {
+      const x = toX(p.x);
+      const y = toY(p.y);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // Légende
+    ctx.fillStyle = "#e5e7eb";
+    ctx.font = "12px Arial";
+    ctx.fillText("Origine", xPadding + 10, yPadding + 12);
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(xPadding - 20, yPadding + 3, 10, 3);
+
+    ctx.fillStyle = "#e5e7eb";
+    ctx.fillText("Modifiée", xPadding + 90, yPadding + 12);
+    ctx.fillStyle = "#f87171";
+    ctx.fillRect(xPadding + 65, yPadding + 3, 10, 3);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillText("Régime moteur →", canvas.width / 2 - 40, canvas.height - 8);
+    ctx.save();
+    ctx.translate(10, canvas.height / 2 + 40);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText("Vitesse relative", 0, 0);
+    ctx.restore();
+  }
+
+  function calcul() {
+    const po = Number(els.pignonOrigine.value);
+    const co = Number(els.couronneOrigine.value);
+    const pn = Number(els.pignonNew.value);
+    const cn = Number(els.couronneNew.value);
+
+    const rOrigine = ratio(co, po);
+    const rNew = ratio(cn, pn);
+
+    const diff = rNew - rOrigine;
+    // Variation affichée inversée : plus long => +%, plus court => -%
+    const pct = -(diff / rOrigine) * 100;
+
+    els.rapportOrigine.textContent = rOrigine.toFixed(3);
+    els.rapportNew.textContent = rNew.toFixed(3);
+    els.diffRapport.textContent = diff.toFixed(3);
+    els.diffPct.textContent = pct.toFixed(1) + " %";
+
+    els.effet.className = "";
+    if (Math.abs(diff) < 0.001) {
+      els.effet.textContent = "Identique";
+      els.effet.classList.add("same");
+    } else if (diff > 0) {
+      els.effet.textContent = "Plus court";
+      els.effet.classList.add("shorter");
+    } else {
+      els.effet.textContent = "Plus long"
+      els.effet.classList.add("longer");
+    }
+
+    const speedOriginePct = 100;
+    const speedNewPct = speedRelativePct(rOrigine, rNew);
+    drawChart(rOrigine, rNew);
+  }
+
+  // Events
+  document.querySelectorAll("select").forEach(s => s.addEventListener("change", calcul));
+
+  // Valeurs par défaut
+  els.pignonOrigine.value = "13";
+  els.couronneOrigine.value = "48";
+  els.pignonNew.value = "13";
+  els.couronneNew.value = "50";
+
+  // --- Tests (console) ---
+  (function runTests() {
+    // Ratio basique
+    console.assert(Math.abs(ratio(48, 12) - 4) < 1e-12, "ratio(48,12) doit = 4");
+
+    // Plus court: rapport augmente => diff > 0
+    {
+      const rO = ratio(48, 13);      // ~3.692
+      const rN = ratio(50, 13);      // ~3.846 (plus court)
+      console.assert(rN > rO, "Plus court => rNew > rOrigine");
+      console.assert((rN - rO) > 0, "Diff doit être positive en plus court");
+    }
+
+    // Plus long: rapport diminue => diff < 0
+    {
+      const rO = ratio(50, 13);
+      const rN = ratio(48, 13);
+      console.assert(rN < rO, "Plus long => rNew < rOrigine");
+      console.assert((rN - rO) < 0, "Diff doit être négative en plus long");
+    }
+
+    // Vitesse relative: si plus court, la vitesse relative doit baisser
+    {
+      const rO = ratio(48, 13);
+      const rN = ratio(50, 13); // plus court
+      const v = speedRelativePct(rO, rN);
+      console.assert(v < 100, "Plus court => vitesse relative < 100%");
+    }
+
+    // Vitesse relative: si plus long, la vitesse relative doit monter
+    {
+      const rO = ratio(50, 13);
+      const rN = ratio(48, 13); // moins court
+      const v = speedRelativePct(rO, rN);
+      console.assert(v > 100, "Plus long => vitesse relative > 100%");
+    }
+  })();
+
+  // Premier rendu
+  calcul();
+</script>
+
+</body>
+</html>
